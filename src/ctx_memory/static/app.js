@@ -870,6 +870,7 @@ views.connect = async function () {
   }
   const codingClients = [
     ["claude", "Claude Desktop", "Fully quit and reopen Claude Desktop.", "https://claude.ai/download"],
+    ["chatgpt", "ChatGPT desktop · Work locally", "Restart ChatGPT, then use Codex or Work with Work locally selected.", "https://chatgpt.com/download/"],
     ["codex", "Codex (app or CLI)", "Restart the Codex app or CLI to load CTX.", "https://openai.com/codex/"],
     ["antigravity", "Antigravity", "Restart Antigravity or reload its MCP connections.", "https://antigravity.google/download"],
     ["claude-code", "Claude Code", "Restart Claude Code and check `/mcp`.", "https://docs.anthropic.com/en/docs/claude-code/setup"],
@@ -878,14 +879,16 @@ views.connect = async function () {
     ["cursor", "Cursor", "Restart Cursor and enable CTX from its MCP tools panel.", "https://cursor.com/downloads"],
     ["zed", "Zed", "Restart Zed and enable CTX in Agent settings.", "https://zed.dev/download"],
   ];
-  const desktopApps = ["claude", "codex", "antigravity", "vscode", "cursor", "zed"];
+  const desktopApps = ["claude", "chatgpt", "codex", "antigravity", "vscode", "cursor", "zed"];
   const appClients = codingClients.filter(([app]) => desktopApps.includes(app));
   const agentClients = codingClients.filter(([app]) => !desktopApps.includes(app));
   const appGrid = el("div", { class: "native-app-grid provider-grid" }, appClients.map(([app, title, restart, url]) => nativeMcpPanel(app, title, restart, url)));
   const agentGrid = el("div", { class: "native-app-grid provider-grid" }, agentClients.map(([app, title, restart, url]) => nativeMcpPanel(app, title, restart, url)));
   const workspaceField = el("div", { class: "field workspace-connect" }, el("label", { for: "c-ws", text: "Workspace folder" }), workspace,
       el("p", { class: "hint", text: "Required only for VS Code. Other clients use their user-level settings." }));
-  root.append(workspaceField, appGrid, sectionHead("Terminal agents", "Command line AI tools installed on this computer"), agentGrid);
+  root.append(workspaceField,
+    el("p", { class: "hint", text: "ChatGPT desktop shares its MCP settings with Codex. In ChatGPT, choose Codex or Work with Work locally selected. Standard Chat, cloud Work and ChatGPT web use remote plugins and cannot load the local CTX server directly." }),
+    appGrid, sectionHead("Terminal agents", "Command line AI tools installed on this computer"), agentGrid);
   refreshClientStates();
   const statusPoll = window.setInterval(() => {
     if (document.visibilityState === "visible" && document.querySelector("#view")?.contains(root)) refreshClientStates();
