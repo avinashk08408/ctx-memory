@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CTX Memory</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <a class="skip" href="#view">Skip to main content</a>
+  <div class="shell">
+    <aside class="side">
+      <a class="brand" href="#/" aria-label="CTX Memory, start page">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+          <rect width="32" height="32" rx="7" fill="#245b9e"/>
+          <path d="M9 11h14M9 16h14M9 21h8" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <span class="brand-copy">
+          <span class="brand-name">CTX Memory</span>
+          <span class="brand-tag">Local context bridge</span>
+        </span>
+      </a>
+      <nav class="side-nav" aria-label="Main">
+        <p class="nav-label">Overview</p>
+        <ul class="nav-list">
+          <li><a href="#/" data-route="home"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg></span><span>Home</span></a></li>
+        </ul>
+        <p class="nav-label">Your library</p>
+        <ul class="nav-list">
+          <li><a href="#/import" data-route="import"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14"/></svg></span><span>Save context</span></a></li>
+          <li><a href="#/library" data-route="library"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5zM4 6h16M8 10h8m-8 4h8"/></svg></span><span>Saved items</span></a></li>
+        </ul>
+        <p class="nav-label">Connections</p>
+        <ul class="nav-list">
+          <li><a href="#/connect" data-route="connect"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7V5a4 4 0 0 1 8 0v2M7 7h10v13H7zM10 12h4"/></svg></span><span>Connect an app</span></a></li>
+          <li><a href="#/apps" data-route="apps"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M2.5 20v-1a5.5 5.5 0 0 1 11 0v1zm12.5 0v-1a4.5 4.5 0 0 1 5.5-4.4"/></svg></span><span>App permissions</span></a></li>
+        </ul>
+        <p class="nav-label">AI transfer</p>
+        <ul class="nav-list">
+          <li><a href="#/transfer" data-route="transfer"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 8h13m0 0-4-4m4 4-4 4M19 16H6m0 0 4-4m-4 4 4 4"/></svg></span><span>Share context</span></a></li>
+        </ul>
+        <p class="nav-label">System</p>
+        <ul class="nav-list">
+          <li><a href="#/status" data-route="status"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h17M8 15l3-4 3 2 5-7"/></svg></span><span>System status</span></a></li>
+          <li><a href="#/advanced" data-route="advanced"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.6a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9l-1.7.6-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.6a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.6 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z"/></svg></span><span>Settings</span></a></li>
+          <li><a href="#/help" data-route="help"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 1 4 17.5zM8 8h8M8 12h8M8 16h5"/></svg></span><span>Help &amp; guide</span></a></li>
+        </ul>
+      </nav>
+    </aside>
+    <div class="main-shell">
+      <header class="topbar">
+        <div class="breadcrumb"><span>CTX Workspace</span><span aria-hidden="true">/</span><strong id="current-page">Home</strong></div>
+        <div class="topbar-tools"><button id="notification-toggle" class="icon-button" type="button" aria-label="Notifications" aria-haspopup="true" aria-expanded="false" aria-controls="notification-panel" title="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notification-dot" hidden></span></button></div>
+      </header>
+      <aside id="saved-notification" class="saved-notification" hidden aria-live="polite"></aside>
+      <aside id="notification-panel" class="notification-panel" hidden aria-label="Notifications"></aside>
+      <main id="view" tabindex="-1" aria-live="off"><p class="muted">Loading…</p></main>
+      <footer class="app-footer"><span>CTX Memory</span><span>Local-first context memory</span></footer>
+    </div>
+  </div>
+  <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
+  <noscript><p class="noscript">The CTX dashboard needs JavaScript. You can still use ctx-import and ctx-search in a terminal.</p></noscript>
+  <script src="/app.js"></script>
+</body>
+</html>

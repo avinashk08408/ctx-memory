@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctx-memory"
+version = "0.1.0"
+description = "CTX Memory: a local-first place to save, search and reuse AI chat context."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["mcp>=1.2.0,<2"]
+
+[project.optional-dependencies]
+app = ["pywebview>=5.0"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+ctx-import = "ctx_memory.importer:main"
+ctx-search = "ctx_memory.search_cli:main"
+ctx-dashboard = "ctx_memory.dashboard:main"
+ctx-app = "ctx_memory.app:main"
+ctx-connect = "ctx_memory.connect:main"
+ctx-server = "ctx_memory.server:main"
+ctx-proxy = "ctx_memory.proxy:main"
+ctx-apps = "ctx_memory.access:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ctx_memory = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

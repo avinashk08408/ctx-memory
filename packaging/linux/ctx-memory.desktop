@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CTX Memory
+Icon=ctx-memory
+Comment=Local-first context memory for AI applications
+Exec=ctx-app
+Terminal=false
+Categories=Utility;Development;
+StartupWMClass=CTXMemory
