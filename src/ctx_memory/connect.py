@@ -106,6 +106,8 @@ def app_config_path(app: str, workspace: str | None = None) -> Path:
     """Return the user-level (or workspace-level) MCP config path for a coding client."""
     app = app.lower()
     home = Path.home()
+    if app in ("codex", "chatgpt"):
+        return home / ".codex" / "config.toml"
     if app == "vscode":
         if not workspace or not workspace.strip():
             raise ValueError("Enter the workspace folder you open in VS Code.")
@@ -173,12 +175,12 @@ def _client_entry(app: str, db_path: str | Path | None = None) -> tuple[str, dic
 def install_app_config(app: str, db_path: str | Path | None = None, workspace: str | None = None) -> dict[str, str]:
     """Install CTX for a supported coding client, preserving existing JSON settings."""
     app = app.lower()
-    if app == "codex":
+    if app in ("codex", "chatgpt"):
         path = Path.home() / ".codex" / "config.toml"
         path.parent.mkdir(parents=True, exist_ok=True)
         text = path.read_text(encoding="utf-8") if path.exists() else ""
         command, args = _server_parts()
-        block = f'[mcp_servers.ctx]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\n'
+        block = f'[mcp_servers.ctx]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\ncwd = {json.dumps(str(Path.home()))}\n'
         env = _env_block(db_path)
         if env:
             block += "\n[mcp_servers.ctx.env]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in env.items())
@@ -195,7 +197,12 @@ def install_app_config(app: str, db_path: str | Path | None = None, workspace: s
         else:
             updated = (text.rstrip() + "\n\n" + block) if text.strip() else block
         path.write_text(updated, encoding="utf-8")
-        return {"app": app, "config_path": str(path), "restart": "Restart Codex (app or CLI) to load CTX."}
+        restart = (
+            "Restart ChatGPT desktop to load CTX. Use Codex or Work with 'Work locally'; standard Chat and cloud Work do not load local MCP servers."
+            if app == "chatgpt"
+            else "Restart Codex (app or CLI) to load CTX."
+        )
+        return {"app": app, "config_path": str(path), "restart": restart}
 
     path = app_config_path(app, workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -285,6 +292,7 @@ def install_custom_config(app_name: str, config_path: str, db_path: str | Path |
 CLIENTS = {
     "claude": ("Claude Desktop", "claude"),
     "claude-code": ("Claude Code", "claude"),
+    "chatgpt": ("ChatGPT desktop (Work locally / Codex)", "chatgpt"),
     "codex": ("Codex (app or CLI)", "codex"),
     "antigravity": ("Antigravity", "antigravity"),
     "opencode": ("OpenCode", "opencode"),
@@ -299,12 +307,13 @@ def _app_bundle_installed(app: str) -> bool:
     home = Path.home()
     mac_names = {
         "claude": "Claude.app", "vscode": "Visual Studio Code.app", "cursor": "Cursor.app",
-        "zed": "Zed.app", "antigravity": "Antigravity.app", "codex": "Codex.app",
+        "zed": "Zed.app", "antigravity": "Antigravity.app", "chatgpt": "ChatGPT.app", "codex": "Codex.app",
     }
     windows_names = {
         "claude": [("Claude", "Claude.exe"), ("AnthropicClaude", "Claude.exe")],
         "vscode": [("Microsoft VS Code", "Code.exe")], "cursor": [("Cursor", "Cursor.exe")],
         "zed": [("Zed", "Zed.exe")], "antigravity": [("Antigravity", "Antigravity.exe")],
+        "chatgpt": [("ChatGPT", "ChatGPT.exe"), ("OpenAI ChatGPT", "ChatGPT.exe")],
         "codex": [("Codex", "Codex.exe"), ("OpenAI Codex", "Codex.exe")],
     }
     if sys.platform == "darwin" and app in mac_names:
@@ -314,9 +323,9 @@ def _app_bundle_installed(app: str) -> bool:
         local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
         program_files = Path(os.environ.get("ProgramFiles") or "C:/Program Files")
         return any((base / folder / exe).exists() for base in (local / "Programs", program_files) for folder, exe in windows_names[app])
-    if sys.platform.startswith("linux") and app in ("claude", "vscode", "cursor", "zed", "antigravity", "codex"):
+    if sys.platform.startswith("linux") and app in ("claude", "vscode", "cursor", "zed", "antigravity", "chatgpt", "codex"):
         tokens = {"claude": {"claude"}, "vscode": {"code", "vscode", "visual-studio-code"}, "cursor": {"cursor"},
-                  "zed": {"zed"}, "antigravity": {"antigravity"}, "codex": {"codex"}}[app]
+                  "zed": {"zed"}, "antigravity": {"antigravity"}, "chatgpt": {"chatgpt"}, "codex": {"codex"}}[app]
         roots = (home / ".local/share/applications", Path("/usr/share/applications"), Path("/var/lib/flatpak/exports/share/applications"))
         for root in roots:
             if not root.exists():
@@ -348,6 +357,10 @@ def client_states(workspace: str | None = None) -> list[dict[str, Any]]:
             installed = _app_bundle_installed("claude")
         elif app == "claude-code":
             installed = bool(shutil.which("claude") or shutil.which("claude-code"))
+        elif app == "chatgpt":
+            if shutil.which("chatgpt") or _app_bundle_installed("chatgpt"):
+                modes.append("desktop")
+            installed = bool(modes)
         elif app == "codex":
             if shutil.which("codex"):
                 modes.append("cli")
@@ -362,7 +375,7 @@ def client_states(workspace: str | None = None) -> list[dict[str, Any]]:
         configured = False
         error = None
         try:
-            if app == "codex":
+            if app in ("codex", "chatgpt"):
                 path = Path.home() / ".codex" / "config.toml"
                 if path.is_file():
                     data = tomllib.loads(path.read_text(encoding="utf-8"))
