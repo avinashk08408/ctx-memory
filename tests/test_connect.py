@@ -54,6 +54,25 @@ class SetupTextTests(TempDBCase):
         self.assertNotIn("automatically", text.lower().replace("does not", ""))
 
 
+class ChatGPTSupportTests(TempDBCase):
+    def test_chatgpt_installs_into_the_shared_codex_config_and_is_detected(self):
+        with mock.patch.object(connect.Path, "home", return_value=Path(self.tmp)):
+            result = connect.install_app_config("chatgpt")
+            cfg = Path(self.tmp) / ".codex" / "config.toml"
+            self.assertEqual(result["config_path"], str(cfg))
+            self.assertEqual(connect.app_config_path("chatgpt"), cfg)
+            text = cfg.read_text(encoding="utf-8")
+            self.assertIn("[mcp_servers.ctx]", text)
+            self.assertIn(f'cwd = "{Path(self.tmp)}"', text)
+            self.assertIn("Work locally", result["restart"])
+            with mock.patch.object(connect.shutil, "which", side_effect=lambda name: "/usr/bin/chatgpt" if name == "chatgpt" else None), \
+                 mock.patch.object(connect, "_app_bundle_installed", return_value=False):
+                states = {state["app"]: state for state in connect.client_states()}
+        self.assertTrue(states["chatgpt"]["installed"])
+        self.assertTrue(states["chatgpt"]["configured"])
+        self.assertEqual(states["chatgpt"]["config_path"], str(cfg))
+
+
 class PackagedServerTests(TempDBCase):
     def test_packaged_app_uses_bundled_ctx_server(self):
         with tempfile.TemporaryDirectory() as tmp:
