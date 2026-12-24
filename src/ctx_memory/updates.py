@@ -26,6 +26,7 @@ from .errors import CTXError
 
 UPDATE_URL_ENV = "CTX_UPDATE_URL"
 UPDATE_REPO_ENV = "CTX_UPDATE_REPO"
+DEFAULT_UPDATE_URL = "https://avinashk08408.github.io/ctx-website/downloads/manifest.json"
 CACHE_SECONDS = 300
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 MAX_ASSET_BYTES = 600 * 1024 * 1024
@@ -83,6 +84,8 @@ def manifest_url() -> str:
     repo = os.environ.get(UPDATE_REPO_ENV, "").strip().strip("/")
     if repo:
         return f"https://api.github.com/repos/{repo}/releases/latest"
+    if getattr(sys, "frozen", False):
+        return DEFAULT_UPDATE_URL
     return ""
 
 

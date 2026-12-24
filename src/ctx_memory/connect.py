@@ -102,12 +102,63 @@ def opencode_config(db_path: str | Path | None = None) -> dict[str, Any]:
     return {"$schema": "https://opencode.ai/config.json", "mcp": {"servers": {"ctx": entry}}}
 
 
-def app_config_path(app: str, workspace: str | None = None) -> Path:
+def _editor_global_storage_roots(editor: str | None) -> tuple[Path, ...]:
+    home = Path.home()
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+        names = ("Cursor",) if editor == "cursor" else ("Code", "Cursor") if editor is None else ("Code",)
+        return tuple(base / name / "User" / "globalStorage" for name in names)
+    if sys.platform == "darwin":
+        base = home / "Library" / "Application Support"
+        names = ("Cursor",) if editor == "cursor" else ("Code", "Cursor") if editor is None else ("Code",)
+        return tuple(base / name / "User" / "globalStorage" for name in names)
+    base = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    names = ("Cursor",) if editor == "cursor" else ("Code", "Cursor") if editor is None else ("Code",)
+    return tuple(base / name / "User" / "globalStorage" for name in names)
+
+
+def _cline_config_path(editor: str | None = None) -> Path:
+    override = os.environ.get("CLINE_MCP_SETTINGS_PATH", "").strip()
+    if override:
+        return Path(override).expanduser()
+    canonical = Path.home() / ".cline" / "data" / "settings" / "cline_mcp_settings.json"
+    if canonical.exists():
+        return canonical
+    for root in _editor_global_storage_roots(editor):
+        for extension_id in ("saoudrizwan.claude-dev", "cline.cline"):
+            candidate = root / extension_id / "settings" / "cline_mcp_settings.json"
+            if candidate.exists():
+                return candidate
+    return canonical
+
+
+def _roo_config_path(workspace: str | None = None, editor: str | None = None) -> Path:
+    if workspace and workspace.strip():
+        return Path(workspace.strip().strip('"')).expanduser() / ".roo" / "mcp.json"
+    candidates: list[Path] = []
+    for root in _editor_global_storage_roots(editor):
+        for extension_id in ("rooveterinaryinc.roo-cline", "rooveterinaryinc.roo-code"):
+            candidates.append(root / extension_id / "settings" / "mcp_settings.json")
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
+def app_config_path(app: str, workspace: str | None = None, editor: str | None = None) -> Path:
     """Return the user-level (or workspace-level) MCP config path for a coding client."""
     app = app.lower()
     home = Path.home()
     if app in ("codex", "chatgpt"):
         return home / ".codex" / "config.toml"
+    if app == "cline":
+        return _cline_config_path(editor)
+    if app == "roo-code":
+        return _roo_config_path(workspace, editor)
+    if app == "continue":
+        if not workspace or not workspace.strip():
+            raise ValueError("Enter the workspace folder you open in Continue.")
+        return Path(workspace.strip().strip('"')).expanduser() / ".continue" / "mcpServers" / "ctx.json"
     if app == "vscode":
         if not workspace or not workspace.strip():
             raise ValueError("Enter the workspace folder you open in VS Code.")
@@ -125,8 +176,12 @@ def app_config_path(app: str, workspace: str | None = None) -> Path:
                 return candidate
         return candidates[0]
     if app == "cursor":
+        if workspace and workspace.strip():
+            return Path(workspace.strip().strip('"')).expanduser() / ".cursor" / "mcp.json"
         return home / ".cursor" / "mcp.json"
     if app == "zed":
+        if workspace and workspace.strip():
+            return Path(workspace.strip().strip('"')).expanduser() / ".zed" / "settings.json"
         if sys.platform == "win32":
             base = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
             return base / "Zed" / "settings.json"
@@ -156,7 +211,7 @@ def _client_entry(app: str, db_path: str | Path | None = None) -> tuple[str, dic
     entry: dict[str, Any] = {"command": command, "args": args}
     if env:
         entry["env"] = env
-    if app in ("claude", "claude-code", "cursor", "antigravity"):
+    if app in ("claude", "claude-code", "cursor", "antigravity", "cline", "roo-code", "continue"):
         if app == "cursor":
             entry["type"] = "stdio"
         return "mcpServers", entry
@@ -172,7 +227,47 @@ def _client_entry(app: str, db_path: str | Path | None = None) -> tuple[str, dic
     raise ValueError("This client uses its own MCP command.")
 
 
-def install_app_config(app: str, db_path: str | Path | None = None, workspace: str | None = None) -> dict[str, str]:
+def _backup_and_write_json(path: Path, data: dict[str, Any]) -> None:
+    if path.exists():
+        backup = path.with_suffix(path.suffix + ".bak")
+        n = 1
+        while backup.exists():
+            backup = path.with_suffix(path.suffix + f".bak{n}")
+            n += 1
+        backup.write_bytes(path.read_bytes())
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temp.replace(path)
+
+
+def _remove_global_ctx(app: str, workspace: str | None) -> None:
+    """When a workspace config is written, keep CTX out of the old global file."""
+    if app not in ("cursor", "zed") or not (workspace and workspace.strip()):
+        return
+    global_path = app_config_path(app)
+    workspace_path = app_config_path(app, workspace)
+    if global_path == workspace_path or not global_path.is_file():
+        return
+    try:
+        raw = global_path.read_text(encoding="utf-8-sig")
+        current = json.loads(strip_jsonc(raw)) if raw.strip() else {}
+    except (OSError, ValueError):
+        return
+    if not isinstance(current, dict):
+        return
+    section = "mcpServers" if app == "cursor" else "context_servers"
+    block = current.get(section)
+    if not isinstance(block, dict) or "ctx" not in block:
+        return
+    block.pop("ctx")
+    try:
+        _backup_and_write_json(global_path, current)
+    except OSError:
+        pass
+
+
+def install_app_config(app: str, db_path: str | Path | None = None, workspace: str | None = None,
+                       editor: str | None = None) -> dict[str, Any]:
     """Install CTX for a supported coding client, preserving existing JSON settings."""
     app = app.lower()
     if app in ("codex", "chatgpt"):
@@ -204,7 +299,10 @@ def install_app_config(app: str, db_path: str | Path | None = None, workspace: s
         )
         return {"app": app, "config_path": str(path), "restart": restart}
 
-    path = app_config_path(app, workspace)
+    if app in ("cursor", "zed") and not (workspace and workspace.strip()):
+        label = "Cursor" if app == "cursor" else "Zed"
+        raise ValueError(f"Enter the workspace folder you open in {label} to connect.")
+    path = app_config_path(app, workspace, editor)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         try:
@@ -232,19 +330,42 @@ def install_app_config(app: str, db_path: str | Path | None = None, workspace: s
         raise ValueError(f"The {section} setting in {path} must be an object. CTX left it unchanged.")
     block["ctx"] = server
 
-    if path.exists():
-        backup = path.with_suffix(path.suffix + ".bak")
-        n = 1
-        while backup.exists():
-            backup = path.with_suffix(path.suffix + f".bak{n}")
-            n += 1
-        backup.write_bytes(path.read_bytes())
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(current, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    temp.replace(path)
+    _backup_and_write_json(path, current)
+    _remove_global_ctx(app, workspace)
     names = {"claude": "Claude Desktop", "claude-code": "Claude Code", "antigravity": "Antigravity",
-             "opencode": "OpenCode", "vscode": "VS Code", "cursor": "Cursor", "zed": "Zed"}
-    return {"app": app, "config_path": str(path), "restart": f"Restart {names.get(app, app)} to load CTX; then call a CTX tool once."}
+             "opencode": "OpenCode", "vscode": "VS Code", "cursor": "Cursor", "zed": "Zed",
+             "cline": "Cline", "roo-code": "Roo Code", "continue": "Continue"}
+    result: dict[str, Any] = {"app": app, "config_path": str(path),
+                              "restart": f"Restart {names.get(app, app)} to load CTX; then call a CTX tool once."}
+    if app in ("vscode", "cursor", "zed"):
+        extensions = _connect_editor_extensions(app, db_path, workspace)
+        if extensions:
+            result["extensions"] = extensions
+    return result
+
+
+def _connect_editor_extensions(editor: str, db_path: str | Path | None,
+                               workspace: str | None) -> list[dict[str, Any]]:
+    found = _installed_extension_apps(editor)
+    if not found:
+        return []
+    states = {state["app"]: state for state in client_states(workspace)}
+    results: list[dict[str, Any]] = []
+    for app in found:
+        label = CLIENTS[app][0]
+        state = states.get(app, {})
+        if state.get("configured"):
+            results.append({"app": app, "label": label, "status": "already_connected",
+                            "config_path": state.get("config_path")})
+            continue
+        try:
+            installed = install_app_config(app, db_path, workspace, editor=editor)
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            results.append({"app": app, "label": label, "status": "error", "error": str(exc)})
+        else:
+            results.append({"app": app, "label": label, "status": "connected",
+                            "config_path": installed["config_path"]})
+    return results
 
 
 def install_custom_config(app_name: str, config_path: str, db_path: str | Path | None = None) -> dict[str, str]:
@@ -296,6 +417,9 @@ CLIENTS = {
     "codex": ("Codex (app or CLI)", "codex"),
     "antigravity": ("Antigravity", "antigravity"),
     "opencode": ("OpenCode", "opencode"),
+    "cline": ("Cline", "cline"),
+    "roo-code": ("Roo Code", "roo"),
+    "continue": ("Continue", "continue"),
     "vscode": ("VS Code · Copilot Chat", "code"),
     "cursor": ("Cursor", "cursor"),
     "zed": ("Zed", "zed"),
@@ -338,6 +462,108 @@ def _app_bundle_installed(app: str) -> bool:
     return False
 
 
+EXTENSION_APP_PREFIXES = {
+    "opencode": (
+        "sst-dev.opencode-",
+        "vyomeshupadhyay.vscode-opencode-",
+        "emanueljfm.opencode-visual-",
+    ),
+    "claude-code": ("anthropic.claude-code-",),
+    "codex": ("openai.chatgpt-", "openai.codex-"),
+    "cline": ("saoudrizwan.claude-dev-", "cline.cline-"),
+    "roo-code": ("rooveterinaryinc.roo-cline-", "rooveterinaryinc.roo-code-"),
+    "continue": ("continue.continue-",),
+}
+
+ZED_EXTENSION_APP_NAMES = {
+    "opencode": ("opencode",),
+    "claude-code": ("claude-code",),
+    "codex": ("codex",),
+    "cline": ("cline",),
+    "roo-code": ("roo-code", "roo"),
+    "continue": ("continue",),
+}
+
+
+def _zed_extension_roots() -> tuple[Path, ...]:
+    home = Path.home()
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+        return (base / "Zed" / "extensions" / "installed",)
+    if sys.platform == "darwin":
+        return (home / "Library" / "Application Support" / "Zed" / "extensions" / "installed",)
+    base = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
+    return (base / "zed" / "extensions" / "installed",)
+
+
+def _zed_extension_installed(app: str) -> bool:
+    names = ZED_EXTENSION_APP_NAMES.get(app, ())
+    if not names:
+        return False
+    for root in _zed_extension_roots():
+        try:
+            if not root.is_dir():
+                continue
+            for entry in root.iterdir():
+                if entry.is_dir() and entry.name.lower() in names:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _editor_extension_roots(editor: str | None = None) -> tuple[Path, ...]:
+    home = Path.home()
+    roots = {
+        "vscode": (
+            home / ".vscode" / "extensions",
+            home / ".vscode-insiders" / "extensions",
+            home / ".vscode-oss" / "extensions",
+        ),
+        "cursor": (home / ".cursor" / "extensions",),
+        "windsurf": (home / ".windsurf" / "extensions",),
+    }
+    if editor:
+        return roots.get(editor, ())
+    return tuple(root for group in roots.values() for root in group)
+
+
+def _extension_installed(prefixes: tuple[str, ...], editor: str | None = None) -> bool:
+    for root in _editor_extension_roots(editor):
+        try:
+            if not root.is_dir():
+                continue
+            for entry in root.iterdir():
+                if entry.is_dir() and entry.name.lower().startswith(prefixes):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _any_extension_installed(app: str) -> bool:
+    return _extension_installed(EXTENSION_APP_PREFIXES[app]) or _zed_extension_installed(app)
+
+
+def _opencode_extension_installed() -> bool:
+    """Detect OpenCode installed as an editor extension without a PATH CLI."""
+    return _any_extension_installed("opencode")
+
+
+def _claude_code_extension_installed() -> bool:
+    return _any_extension_installed("claude-code")
+
+
+def _codex_extension_installed() -> bool:
+    return _any_extension_installed("codex")
+
+
+def _installed_extension_apps(editor: str) -> list[str]:
+    if editor == "zed":
+        return [app for app in EXTENSION_APP_PREFIXES if _zed_extension_installed(app)]
+    return [app for app, prefixes in EXTENSION_APP_PREFIXES.items() if _extension_installed(prefixes, editor)]
+
+
 def _entry_has_ctx(entry: Any) -> bool:
     if not isinstance(entry, dict):
         return False
@@ -356,7 +582,7 @@ def client_states(workspace: str | None = None) -> list[dict[str, Any]]:
         if app == "claude":
             installed = _app_bundle_installed("claude")
         elif app == "claude-code":
-            installed = bool(shutil.which("claude") or shutil.which("claude-code"))
+            installed = bool(shutil.which("claude") or shutil.which("claude-code")) or _claude_code_extension_installed()
         elif app == "chatgpt":
             if shutil.which("chatgpt") or _app_bundle_installed("chatgpt"):
                 modes.append("desktop")
@@ -366,9 +592,15 @@ def client_states(workspace: str | None = None) -> list[dict[str, Any]]:
                 modes.append("cli")
             if _app_bundle_installed("codex"):
                 modes.append("desktop")
-            installed = bool(modes)
+            installed = bool(modes) or _codex_extension_installed()
         elif app == "antigravity":
             installed = bool(shutil.which("agy")) or bool(shutil.which("antigravity")) or _app_bundle_installed("antigravity")
+        elif app == "opencode":
+            installed = bool(shutil.which("opencode")) or _opencode_extension_installed()
+        elif app == "cline":
+            installed = bool(shutil.which("cline")) or _any_extension_installed("cline")
+        elif app in ("roo-code", "continue"):
+            installed = _any_extension_installed(app)
         else:
             installed = bool(shutil.which(executable)) or _app_bundle_installed(app)
         path = None
@@ -380,6 +612,8 @@ def client_states(workspace: str | None = None) -> list[dict[str, Any]]:
                 if path.is_file():
                     data = tomllib.loads(path.read_text(encoding="utf-8"))
                     configured = _entry_has_ctx(data.get("mcp_servers", {}).get("ctx"))
+            elif app in ("continue", "cursor", "zed") and not (workspace and workspace.strip()):
+                path = None
             elif app != "vscode" or workspace:
                 path = app_config_path(app, workspace)
                 if path.is_file():

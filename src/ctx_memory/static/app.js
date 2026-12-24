@@ -743,7 +743,7 @@ views.connect = async function () {
 
   /* step 2 */
   root.append(sectionHead("Installed AI applications", "Desktop editors and native apps"));
-  const workspace = el("input", { id: "c-ws", type: "text", autocomplete: "off", placeholder: "Workspace folder (needed for VS Code)", value: recall("workspace") });
+  const workspace = el("input", { id: "c-ws", type: "text", autocomplete: "off", placeholder: "Workspace folder (for VS Code, Cursor, Zed, Continue)", value: recall("workspace") });
   const clientPanels = new Map();
   let clientRefreshBusy = false;
   function showClientState(panel, client) {
@@ -767,15 +767,15 @@ views.connect = async function () {
       return;
     }
     if (client.installed) {
-      const needsWorkspace = client.app === "vscode" && !workspace.value.trim();
+      const needsWorkspace = ["vscode", "cursor", "zed", "continue"].includes(client.app) && !workspace.value.trim();
       panel.status.replaceChildren(el("span", { class: "badge badge-wait", text: "Ready to connect" }));
       panel.detail.textContent = needsWorkspace
-        ? "Enter the workspace folder you use in VS Code to connect."
+        ? "Enter the workspace folder you use in " + client.label + " to connect."
         : "CTX will add its MCP connection to " + (client.config_path || "the app's user settings") + ".";
       panel.button.hidden = false;
       panel.button.disabled = needsWorkspace;
       panel.button.textContent = "Connect";
-      panel.button.title = needsWorkspace ? "Enter the VS Code workspace folder first" : "Add CTX to this app's settings";
+      panel.button.title = needsWorkspace ? "Enter the " + client.label + " workspace folder first" : "Add CTX to this app's settings";
       panel.button.onclick = panel.connect;
       panel.installLink.hidden = true;
       return;
@@ -850,9 +850,17 @@ views.connect = async function () {
           }
           result.replaceChildren(el("p", { class: "muted", text: "Updating the app's MCP settings…" }));
           const installed = await api("/api/connect/install", { method: "POST", body: { app, workspace: workspace.value.trim() } });
+          const extResults = installed.extensions || [];
+          const extText = extResults.map((item) => {
+            if (item.status === "already_connected") return item.label + " (already connected)";
+            if (item.status === "error") return item.label + " (failed: " + (item.error || "could not configure") + ")";
+            return item.label + " (connected)";
+          }).join(", ");
+          const extLine = extText ? el("p", { text: "Detected editor extensions: " + extText + "." }) : null;
           result.replaceChildren(notice("ok", title + " is configured for CTX",
             el("p", null, "Settings saved to ", el("span", { class: "mono", text: installed.config_path }), "."),
             el("p", { text: installed.restart || restartText }),
+            ...(extLine ? [extLine] : []),
             el("p", { text: "The first CTX tool call may wait for approval under App permissions." })));
           announce(title + " configured for CTX.");
           await refreshClientStates();
@@ -875,17 +883,20 @@ views.connect = async function () {
     ["antigravity", "Antigravity", "Restart Antigravity or reload its MCP connections.", "https://antigravity.google/download"],
     ["claude-code", "Claude Code", "Restart Claude Code and check `/mcp`.", "https://docs.anthropic.com/en/docs/claude-code/setup"],
     ["opencode", "OpenCode", "Restart OpenCode and verify with `opencode mcp list`.", "https://opencode.ai/download"],
+    ["cline", "Cline", "Reload or restart your editor so Cline reads its MCP settings.", "https://marketplace.visualstudio.com/items?itemName=saoudrizwan.claude-dev"],
+    ["roo-code", "Roo Code", "Reload or restart your editor so Roo Code reads its MCP settings.", "https://marketplace.visualstudio.com/items?itemName=RooVeterinaryInc.roo-cline"],
+    ["continue", "Continue", "Reload or restart Continue; MCP tools work in Agent mode.", "https://marketplace.visualstudio.com/items?itemName=Continue.continue"],
     ["vscode", "VS Code · Copilot Chat", "Restart the MCP server; enable CTX in Copilot Agent mode.", "https://code.visualstudio.com/download"],
     ["cursor", "Cursor", "Restart Cursor and enable CTX from its MCP tools panel.", "https://cursor.com/downloads"],
     ["zed", "Zed", "Restart Zed and enable CTX in Agent settings.", "https://zed.dev/download"],
   ];
-  const desktopApps = ["claude", "chatgpt", "codex", "antigravity", "vscode", "cursor", "zed"];
+  const desktopApps = ["claude", "chatgpt", "codex", "antigravity", "cline", "roo-code", "continue", "vscode", "cursor", "zed"];
   const appClients = codingClients.filter(([app]) => desktopApps.includes(app));
   const agentClients = codingClients.filter(([app]) => !desktopApps.includes(app));
   const appGrid = el("div", { class: "native-app-grid provider-grid" }, appClients.map(([app, title, restart, url]) => nativeMcpPanel(app, title, restart, url)));
   const agentGrid = el("div", { class: "native-app-grid provider-grid" }, agentClients.map(([app, title, restart, url]) => nativeMcpPanel(app, title, restart, url)));
   const workspaceField = el("div", { class: "field workspace-connect" }, el("label", { for: "c-ws", text: "Workspace folder" }), workspace,
-      el("p", { class: "hint", text: "Required only for VS Code. Other clients use their user-level settings." }));
+      el("p", { class: "hint", text: "Required for VS Code, Cursor, Zed, and Continue. Each window gets its own config for the folder you enter; repeat for another folder. Connecting VS Code, Cursor, or Zed also detects installed AI extensions and connects supported ones automatically." }));
   root.append(workspaceField,
     el("p", { class: "hint", text: "ChatGPT desktop shares its MCP settings with Codex. In ChatGPT, choose Codex or Work with Work locally selected. Standard Chat, cloud Work and ChatGPT web use remote plugins and cannot load the local CTX server directly." }),
     appGrid, sectionHead("Terminal agents", "Command line AI tools installed on this computer"), agentGrid);

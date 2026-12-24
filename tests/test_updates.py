@@ -30,6 +30,17 @@ class VersionTests(unittest.TestCase):
         self.assertFalse(info["update_available"])
         self.assertIn("not configured", info["message"].lower())
 
+    def test_packaged_build_uses_website_manifest_by_default(self):
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(updates.sys, "frozen", True, create=True):
+            self.assertEqual(updates.manifest_url(), updates.DEFAULT_UPDATE_URL)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(updates.manifest_url(), "")
+
+    def test_explicit_update_url_overrides_default(self):
+        with mock.patch.dict(os.environ, {updates.UPDATE_URL_ENV: "https://example.test/manifest.json"}, clear=True), \
+             mock.patch.object(updates.sys, "frozen", True, create=True):
+            self.assertEqual(updates.manifest_url(), "https://example.test/manifest.json")
+
 
 class ReleaseFeedTests(unittest.TestCase):
     def setUp(self):

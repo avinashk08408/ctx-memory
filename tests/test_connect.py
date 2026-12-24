@@ -73,6 +73,214 @@ class ChatGPTSupportTests(TempDBCase):
         self.assertEqual(states["chatgpt"]["config_path"], str(cfg))
 
 
+class OpenCodeExtensionTests(TempDBCase):
+    def test_extension_only_install_is_detected_and_configured(self):
+        for editor_dir in (".vscode", ".cursor"):
+            with self.subTest(editor_dir=editor_dir):
+                home = Path(self.tmp) / editor_dir.replace(".", "")
+                ext = home / editor_dir / "extensions" / "sst-dev.opencode-1.0.1"
+                ext.mkdir(parents=True)
+                config_home = home / ".config"
+                with mock.patch.object(connect.Path, "home", return_value=home), \
+                     mock.patch.object(connect.shutil, "which", return_value=None), \
+                     mock.patch.object(connect, "_app_bundle_installed", return_value=False), \
+                     mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config_home)}):
+                    states = {state["app"]: state for state in connect.client_states()}
+                    self.assertTrue(states["opencode"]["installed"])
+                    result = connect.install_app_config("opencode")
+                    cfg_path = config_home / "opencode" / "opencode.json"
+                    self.assertEqual(result["config_path"], str(cfg_path))
+                    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                    self.assertIn("ctx", cfg["mcp"]["servers"])
+                    reloaded = {state["app"]: state for state in connect.client_states()}
+                    self.assertTrue(reloaded["opencode"]["configured"])
+
+    def test_unrelated_extensions_do_not_mark_opencode_installed(self):
+        home = Path(self.tmp)
+        ext = home / ".vscode" / "extensions" / "someone.other-extension-1.0.0"
+        ext.mkdir(parents=True)
+        with mock.patch.object(connect.Path, "home", return_value=home), \
+             mock.patch.object(connect.shutil, "which", return_value=None), \
+             mock.patch.object(connect, "_app_bundle_installed", return_value=False):
+            states = {state["app"]: state for state in connect.client_states()}
+        self.assertFalse(states["opencode"]["installed"])
+
+    def test_vscode_connect_auto_configures_detected_ai_extensions(self):
+        home = Path(self.tmp) / "home"
+        workspace = Path(self.tmp) / "workspace"
+        workspace.mkdir()
+        for name in ("sst-dev.opencode-1.0.1", "anthropic.claude-code-2.0.0", "openai.chatgpt-1.0.0"):
+            (home / ".vscode" / "extensions" / name).mkdir(parents=True)
+        config_home = home / ".config"
+        with mock.patch.object(connect.Path, "home", return_value=home), \
+             mock.patch.object(connect.shutil, "which", return_value=None), \
+             mock.patch.object(connect, "_app_bundle_installed", return_value=False), \
+             mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config_home)}):
+            result = connect.install_app_config("vscode", self.db, str(workspace))
+            extensions = {item["app"]: item for item in result["extensions"]}
+            self.assertEqual(set(extensions), {"opencode", "claude-code", "codex"})
+            self.assertTrue(all(item["status"] == "connected" for item in extensions.values()))
+            self.assertTrue((workspace / ".vscode" / "mcp.json").is_file())
+            self.assertEqual(extensions["opencode"]["config_path"], str(config_home / "opencode" / "opencode.json"))
+            self.assertIn("ctx", json.loads(Path(extensions["opencode"]["config_path"]).read_text(encoding="utf-8"))["mcp"]["servers"])
+            self.assertTrue(Path(extensions["claude-code"]["config_path"]).is_file())
+            self.assertTrue(Path(extensions["codex"]["config_path"]).is_file())
+            states = {state["app"]: state for state in connect.client_states(str(workspace))}
+            self.assertTrue(states["opencode"]["configured"])
+            self.assertTrue(states["claude-code"]["configured"])
+            self.assertTrue(states["codex"]["configured"])
+            again = {item["app"]: item for item in connect.install_app_config("vscode", self.db, str(workspace))["extensions"]}
+            self.assertTrue(all(item["status"] == "already_connected" for item in again.values()))
+
+    def test_cursor_connect_only_auto_configures_cursor_extensions(self):
+        home = Path(self.tmp) / "home"
+        workspace = Path(self.tmp) / "workspace"
+        workspace.mkdir()
+        (home / ".cursor" / "extensions" / "sst-dev.opencode-1.0.1").mkdir(parents=True)
+        (home / ".vscode" / "extensions" / "anthropic.claude-code-2.0.0").mkdir(parents=True)
+        config_home = home / ".config"
+        with mock.patch.object(connect.Path, "home", return_value=home), \
+             mock.patch.object(connect.shutil, "which", return_value=None), \
+             mock.patch.object(connect, "_app_bundle_installed", return_value=False), \
+             mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config_home)}):
+            result = connect.install_app_config("cursor", self.db, str(workspace))
+            self.assertEqual([item["app"] for item in result["extensions"]], ["opencode"])
+            self.assertFalse((home / ".claude.json").exists())
+            cursor = json.loads((workspace / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+            self.assertIn("ctx", cursor["mcpServers"])
+            self.assertFalse((home / ".cursor" / "mcp.json").exists())
+
+
+class EditorAIClientExtensionTests(TempDBCase):
+    def test_vscode_connect_auto_configures_cline_roo_and_continue(self):
+        home = Path(self.tmp) / "home"
+        workspace = Path(self.tmp) / "workspace"
+        workspace.mkdir(parents=True)
+        for name in ("saoudrizwan.claude-dev-3.1.0", "rooveterinaryinc.roo-cline-3.2.0", "continue.continue-1.4.0"):
+            (home / ".vscode" / "extensions" / name).mkdir(parents=True)
+        config_home = home / ".config"
+        with mock.patch.object(connect.Path, "home", return_value=home), \
+             mock.patch.object(connect.shutil, "which", return_value=None), \
+             mock.patch.object(connect, "_app_bundle_installed", return_value=False), \
+             mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config_home), "CLINE_MCP_SETTINGS_PATH": ""}):
+            result = connect.install_app_config("vscode", self.db, str(workspace))
+            extensions = {item["app"]: item for item in result["extensions"]}
+            self.assertEqual(set(extensions), {"cline", "roo-code", "continue"})
+            self.assertTrue(all(item["status"] == "connected" for item in extensions.values()))
+            cline = json.loads(Path(extensions["cline"]["config_path"]).read_text(encoding="utf-8"))
+            roo = json.loads((workspace / ".roo" / "mcp.json").read_text(encoding="utf-8"))
+            cont = json.loads((workspace / ".continue" / "mcpServers" / "ctx.json").read_text(encoding="utf-8"))
+            for cfg in (cline, roo, cont):
+                entry = cfg["mcpServers"]["ctx"]
+                self.assertIn("ctx", json.dumps(entry))
+                self.assertTrue(entry["command"])
+            states = {state["app"]: state for state in connect.client_states(str(workspace))}
+            for app in ("cline", "roo-code", "continue"):
+                self.assertTrue(states[app]["installed"], app)
+                self.assertTrue(states[app]["configured"], app)
+            again = {item["app"]: item for item in connect.install_app_config("vscode", self.db, str(workspace))["extensions"]}
+            self.assertTrue(all(item["status"] == "already_connected" for item in again.values()))
+
+    def test_cline_legacy_global_storage_config_is_reused(self):
+        home = Path(self.tmp) / "home"
+        legacy = home / ".config" / "Code" / "User" / "globalStorage" / "saoudrizwan.claude-dev" / "settings" / "cline_mcp_settings.json"
+        legacy.parent.mkdir(parents=True)
+        legacy.write_text('{"mcpServers": {}}', encoding="utf-8")
+        with mock.patch.object(connect.Path, "home", return_value=home), \
+             mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(home / ".config"), "CLINE_MCP_SETTINGS_PATH": ""}):
+            result = connect.install_app_config("cline")
+            self.assertEqual(result["config_path"], str(legacy))
+            self.assertIn("ctx", json.loads(legacy.read_text(encoding="utf-8"))["mcpServers"])
+
+    def test_continue_needs_workspace_for_standalone_config(self):
+        self.assertEqual(connect.app_config_path("continue", "/tmp/work"), Path("/tmp/work/.continue/mcpServers/ctx.json"))
+        with self.assertRaises(ValueError):
+            connect.app_config_path("continue")
+
+    def test_zed_connect_scans_zed_extensions(self):
+        home = Path(self.tmp) / "home"
+        workspace = Path(self.tmp) / "workspace"
+        workspace.mkdir()
+        data_home = home / ".local" / "share"
+        config_home = home / ".config"
+        for name in ("opencode", "cline"):
+            (data_home / "zed" / "extensions" / "installed" / name).mkdir(parents=True)
+        with mock.patch.object(connect.Path, "home", return_value=home), \
+             mock.patch.object(connect.shutil, "which", return_value=None), \
+             mock.patch.object(connect, "_app_bundle_installed", return_value=False), \
+             mock.patch.dict(os.environ, {"XDG_DATA_HOME": str(data_home), "XDG_CONFIG_HOME": str(config_home),
+                                          "CLINE_MCP_SETTINGS_PATH": ""}):
+            states = {state["app"]: state for state in connect.client_states(str(workspace))}
+            self.assertTrue(states["opencode"]["installed"])
+            self.assertTrue(states["cline"]["installed"])
+            result = connect.install_app_config("zed", self.db, str(workspace))
+            extensions = {item["app"]: item for item in result["extensions"]}
+            self.assertEqual(set(extensions), {"opencode", "cline"})
+            self.assertTrue(all(item["status"] == "connected" for item in extensions.values()))
+            zed = json.loads((workspace / ".zed" / "settings.json").read_text(encoding="utf-8"))
+            self.assertIn("ctx", zed["context_servers"])
+            self.assertFalse((config_home / "zed" / "settings.json").exists())
+            self.assertTrue(Path(extensions["opencode"]["config_path"]).is_file())
+            self.assertTrue(Path(extensions["cline"]["config_path"]).is_file())
+
+
+class WorkspaceScopedEditorTests(TempDBCase):
+    def test_cursor_workspace_config_is_per_folder_and_removes_global_ctx(self):
+        home = Path(self.tmp) / "home"
+        workspace_a = Path(self.tmp) / "workspace-a"
+        workspace_b = Path(self.tmp) / "workspace-b"
+        workspace_a.mkdir()
+        workspace_b.mkdir()
+        global_cfg = home / ".cursor" / "mcp.json"
+        global_cfg.parent.mkdir(parents=True)
+        global_cfg.write_text(json.dumps({"mcpServers": {"ctx": {"command": "old"}, "other": {"command": "keep"}}}), encoding="utf-8")
+        with mock.patch.object(connect.Path, "home", return_value=home):
+            with self.assertRaises(ValueError):
+                connect.install_app_config("cursor", self.db)
+            result = connect.install_app_config("cursor", self.db, str(workspace_a))
+            self.assertEqual(result["config_path"], str(workspace_a / ".cursor" / "mcp.json"))
+            self.assertIn("ctx", json.loads((workspace_a / ".cursor" / "mcp.json").read_text(encoding="utf-8"))["mcpServers"])
+            self.assertFalse((workspace_b / ".cursor" / "mcp.json").exists())
+            global_data = json.loads(global_cfg.read_text(encoding="utf-8"))
+            self.assertNotIn("ctx", global_data["mcpServers"])
+            self.assertIn("other", global_data["mcpServers"])
+            self.assertTrue((home / ".cursor" / "mcp.json.bak").is_file())
+            states = {item["app"]: item for item in connect.client_states(str(workspace_a))}
+            self.assertTrue(states["cursor"]["configured"])
+            states_b = {item["app"]: item for item in connect.client_states(str(workspace_b))}
+            self.assertFalse(states_b["cursor"]["configured"])
+
+    def test_zed_workspace_config_is_per_folder_and_removes_global_ctx(self):
+        home = Path(self.tmp) / "home"
+        workspace_a = Path(self.tmp) / "workspace-a"
+        workspace_b = Path(self.tmp) / "workspace-b"
+        workspace_a.mkdir()
+        workspace_b.mkdir()
+        config_home = home / ".config"
+        global_cfg = config_home / "zed" / "settings.json"
+        global_cfg.parent.mkdir(parents=True)
+        global_cfg.write_text(json.dumps({"theme": "One Dark", "context_servers": {"ctx": {"command": "old"}, "keep": {"command": "other"}}}), encoding="utf-8")
+        with mock.patch.object(connect.Path, "home", return_value=home), \
+             mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config_home)}):
+            with self.assertRaises(ValueError):
+                connect.install_app_config("zed", self.db)
+            result = connect.install_app_config("zed", self.db, str(workspace_a))
+            self.assertEqual(result["config_path"], str(workspace_a / ".zed" / "settings.json"))
+            self.assertIn("ctx", json.loads((workspace_a / ".zed" / "settings.json").read_text(encoding="utf-8"))["context_servers"])
+            self.assertFalse((workspace_b / ".zed" / "settings.json").exists())
+            global_data = json.loads(global_cfg.read_text(encoding="utf-8"))
+            self.assertEqual(global_data["theme"], "One Dark")
+            self.assertNotIn("ctx", global_data["context_servers"])
+            self.assertIn("keep", global_data["context_servers"])
+            states = {item["app"]: item for item in connect.client_states(str(workspace_a))}
+            self.assertTrue(states["zed"]["configured"])
+            states_b = {item["app"]: item for item in connect.client_states(str(workspace_b))}
+            self.assertFalse(states_b["zed"]["configured"])
+            no_workspace = {item["app"]: item for item in connect.client_states()}
+            self.assertFalse(no_workspace["zed"]["configured"])
+            self.assertFalse(no_workspace["cursor"]["configured"])
+
+
 class PackagedServerTests(TempDBCase):
     def test_packaged_app_uses_bundled_ctx_server(self):
         with tempfile.TemporaryDirectory() as tmp:

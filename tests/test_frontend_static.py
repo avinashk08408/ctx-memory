@@ -35,6 +35,7 @@ class FrontendTests(unittest.TestCase):
                        "Connecting VS Code does not connect any other app"):
             self.assertIn(phrase, JS)
 
+
     def test_help_guide_covers_setup_and_handoff(self):
         for phrase in ("views.help", "Help & guide", "Connect an AI app", "Save context",
                        "Transfer context", "Use the dashboard", "Manual MCP connection without the dashboard",
